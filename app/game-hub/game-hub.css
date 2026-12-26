@@ -1,0 +1,88 @@
+/* Scoped typography & surface isolation for /game-hub.
+   Overrides site-wide !important theme rules in app/globals.css cleanly. */
+.gh-scope {
+  font-family: var(--font-vazir), "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+html .gh-scope[data-gh-theme="dark"],
+html .gh-scope[data-gh-theme="dark"] h1,
+html .gh-scope[data-gh-theme="dark"] h2,
+html .gh-scope[data-gh-theme="dark"] h3,
+html .gh-scope[data-gh-theme="dark"] h4,
+html .gh-scope[data-gh-theme="dark"] p,
+html .gh-scope[data-gh-theme="dark"] li,
+html .gh-scope[data-gh-theme="dark"] label {
+  color: #f4f4f5 !important;
+}
+
+html .gh-scope[data-gh-theme="light"],
+html .gh-scope[data-gh-theme="light"] h1,
+html .gh-scope[data-gh-theme="light"] h2,
+html .gh-scope[data-gh-theme="light"] h3,
+html .gh-scope[data-gh-theme="light"] h4,
+html .gh-scope[data-gh-theme="light"] p,
+html .gh-scope[data-gh-theme="light"] li,
+html .gh-scope[data-gh-theme="light"] label {
+  color: #18181b !important;
+}
+
+html .gh-scope[data-gh-theme="dark"] input,
+html .gh-scope[data-gh-theme="dark"] textarea,
+html .gh-scope[data-gh-theme="dark"] select {
+  background-color: #09090b !important;
+  color: #f4f4f5 !important;
+  border-color: #3f3f46 !important;
+}
+
+html .gh-scope[data-gh-theme="dark"] input::placeholder,
+html .gh-scope[data-gh-theme="dark"] textarea::placeholder {
+  color: #71717a !important;
+}
+
+html .gh-scope[data-gh-theme="light"] input,
+html .gh-scope[data-gh-theme="light"] textarea,
+html .gh-scope[data-gh-theme="light"] select {
+  background-color: #ffffff !important;
+  color: #18181b !important;
+  border-color: #d4d4d8 !important;
+}
+
+html .gh-scope[data-gh-theme="dark"] .gh-muted {
+  color: #a1a1aa !important;
+}
+
+html .gh-scope[data-gh-theme="light"] .gh-muted {
+  color: #52525b !important;
+}
+
+html .gh-scope[data-gh-theme="dark"] .gh-subtle,
+html .gh-scope[data-gh-theme="light"] .gh-subtle {
+  color: #71717a !important;
+}
+
+html .gh-scope .gh-accent-btn,
+html .gh-scope .gh-accent-btn * {
+  color: #09090b !important;
+}
+
+html .gh-scope .gh-danger-text,
+html .gh-scope .gh-danger-text * {
+  color: #f87171 !important;
+}
+
+html .gh-scope .gh-success-text,
+html .gh-scope .gh-success-text * {
+  color: #34d399 !important;
+}
+
+html .gh-scope .gh-lightbox-text,
+html .gh-scope .gh-lightbox-text * {
+  color: #ffffff !important;
+}
+
+html .gh-scope pre,
+html .gh-scope code {
+  direction: ltr;
+  text-align: left;
+  font-family: var(--font-mono), "JetBrains Mono", Consolas, monospace;
+}

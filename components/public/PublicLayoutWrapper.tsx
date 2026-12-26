@@ -28,9 +28,12 @@ export default function PublicLayoutWrapper({
   socialLinks,
 }: PublicLayoutWrapperProps) {
   const pathname = usePathname();
-  const isAdminRoute = pathname.startsWith("/admin");
+  const isStandaloneRoute =
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/game-hub") ||
+    pathname.startsWith("/hide");
 
-  if (isAdminRoute) {
+  if (isStandaloneRoute) {
     return <>{children}</>;
   }
 
