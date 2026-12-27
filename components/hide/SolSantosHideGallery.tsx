@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Sun,
@@ -28,7 +28,7 @@ import {
 type ActiveCategory = "all" | HideGalleryCategory;
 type ActiveTime = "all" | HideTimeOfDay;
 
-const CATEGORY_ICONS: Record<ActiveCategory, React.ReactNode> = {
+const CATEGORY_ICONS: Record<ActiveCategory, ReactNode> = {
   all: <LayoutGrid className="w-4 h-4" />,
   npcs: <Users className="w-4 h-4" />,
   vehicles: <Car className="w-4 h-4" />,
