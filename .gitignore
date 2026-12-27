@@ -51,6 +51,8 @@ __pycache__/
 # Sub projects
 rb-shop/
 
-# Game Hub local runtime data
+# Game Hub & Hide local runtime data
 data/game-hub-*.json
+data/hide-*.json
 public/uploads/game-hub/
+public/uploads/hide-gallery/

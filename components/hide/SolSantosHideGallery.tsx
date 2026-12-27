@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Sun,
   Moon,
@@ -17,16 +18,32 @@ import {
   Landmark,
   LayoutGrid,
   Lock,
+  KeyRound,
+  LogOut,
+  Eye,
+  EyeOff,
+  Pencil,
+  Upload,
+  ShieldCheck,
+  Trash2,
+  Loader2,
+  Check,
 } from "lucide-react";
 import {
   HIDE_CATEGORIES,
-  HIDE_GALLERY_ITEMS,
   type HideGalleryCategory,
   type HideTimeOfDay,
 } from "@/lib/hide-gallery-data";
+import type { HideResolvedGalleryItem, HideSession } from "@/lib/hide-access";
+import HideAccessManagerModal from "@/components/hide/HideAccessManagerModal";
 
 type ActiveCategory = "all" | HideGalleryCategory;
 type ActiveTime = "all" | HideTimeOfDay;
+
+interface SolSantosHideGalleryProps {
+  session: HideSession;
+  initialItems: HideResolvedGalleryItem[];
+}
 
 const CATEGORY_ICONS: Record<ActiveCategory, ReactNode> = {
   all: <LayoutGrid className="w-4 h-4" />,
@@ -36,30 +53,70 @@ const CATEGORY_ICONS: Record<ActiveCategory, ReactNode> = {
   landmarks: <Landmark className="w-4 h-4" />,
 };
 
-export default function SolSantosHideGallery() {
+export default function SolSantosHideGallery({
+  session,
+  initialItems,
+}: SolSantosHideGalleryProps) {
+  const router = useRouter();
+  const [items, setItems] = useState<HideResolvedGalleryItem[]>(initialItems);
   const [activeCategory, setActiveCategory] = useState<ActiveCategory>("all");
   const [activeTime, setActiveTime] = useState<ActiveTime>("all");
+  const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  // Editor state: Edit item modal
+  const [editingItem, setEditingItem] = useState<HideResolvedGalleryItem | null>(null);
+  const [editTitleFa, setEditTitleFa] = useState("");
+  const [editTitleEn, setEditTitleEn] = useState("");
+  const [editTag, setEditTag] = useState("");
+  const [editCategory, setEditCategory] = useState<HideGalleryCategory>("landmarks");
+  const [editTime, setEditTime] = useState<HideTimeOfDay>("day");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  // Editor state: Upload new image modal
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadTitleFa, setUploadTitleFa] = useState("");
+  const [uploadTitleEn, setUploadTitleEn] = useState("");
+  const [uploadTag, setUploadTag] = useState("آپلود جدید");
+  const [uploadCategory, setUploadCategory] = useState<HideGalleryCategory>("landmarks");
+  const [uploadTime, setUploadTime] = useState<HideTimeOfDay>("day");
+  const [uploadSaving, setUploadSaving] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const touchStartX = useRef<number | null>(null);
+
+  const visiblePool = useMemo(() => {
+    if (session.canEdit && showHidden) return items;
+    return items.filter((item) => !item.hidden);
+  }, [items, session.canEdit, showHidden]);
+
+  const hiddenCount = useMemo(
+    () => items.filter((item) => item.hidden).length,
+    [items]
+  );
 
   const counts = useMemo(() => {
     const map: Record<ActiveCategory, number> = {
-      all: HIDE_GALLERY_ITEMS.length,
+      all: visiblePool.length,
       npcs: 0,
       vehicles: 0,
       "city-life": 0,
       landmarks: 0,
     };
-    for (const item of HIDE_GALLERY_ITEMS) {
+    for (const item of visiblePool) {
       map[item.category]++;
     }
     return map;
-  }, []);
+  }, [visiblePool]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return HIDE_GALLERY_ITEMS.filter((item) => {
+    return visiblePool.filter((item) => {
       if (activeCategory !== "all" && item.category !== activeCategory) return false;
       if (activeTime !== "all" && item.time !== activeTime) return false;
       if (!q) return true;
@@ -69,21 +126,19 @@ export default function SolSantosHideGallery() {
         item.tag.toLowerCase().includes(q)
       );
     });
-  }, [activeCategory, activeTime, query]);
+  }, [visiblePool, activeCategory, activeTime, query]);
 
   const activeCategoryMeta = useMemo(
     () => HIDE_CATEGORIES.find((c) => c.id === activeCategory),
     [activeCategory]
   );
 
-  // Close or clamp lightbox when filter changes
   useEffect(() => {
     if (lightboxIndex !== null && lightboxIndex >= filteredItems.length) {
       setLightboxIndex(null);
     }
   }, [filteredItems.length, lightboxIndex]);
 
-  // Keyboard navigation + body scroll lock in Lightbox
   useEffect(() => {
     if (lightboxIndex === null) return;
     const prevOverflow = document.body.style.overflow;
@@ -93,12 +148,10 @@ export default function SolSantosHideGallery() {
       if (e.key === "Escape") {
         setLightboxIndex(null);
       } else if (e.key === "ArrowLeft") {
-        // RTL: left arrow goes next
         setLightboxIndex((i) =>
           i === null || filteredItems.length === 0 ? null : (i + 1) % filteredItems.length
         );
       } else if (e.key === "ArrowRight") {
-        // RTL: right arrow goes prev
         setLightboxIndex((i) =>
           i === null || filteredItems.length === 0
             ? null
@@ -131,6 +184,130 @@ export default function SolSantosHideGallery() {
     setLightboxIndex((i) => (i === null ? null : (i + 1) % filteredItems.length));
   };
 
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/hide/auth", { method: "DELETE" });
+    } finally {
+      router.refresh();
+    }
+  };
+
+  const openEditorForItem = (item: HideResolvedGalleryItem) => {
+    setEditingItem(item);
+    setEditTitleFa(item.titleFa);
+    setEditTitleEn(item.titleEn);
+    setEditTag(item.tag);
+    setEditCategory(item.category);
+    setEditTime(item.time);
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || editSaving) return;
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const res = await fetch("/api/hide/gallery", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingItem.id,
+          titleFa: editTitleFa.trim(),
+          titleEn: editTitleEn.trim(),
+          tag: editTag.trim(),
+          category: editCategory,
+          time: editTime,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.items)) {
+        setItems(data.items);
+        setEditingItem(null);
+      } else {
+        setEditError(data.error || "خطا در ذخیره ویرایش.");
+      }
+    } catch {
+      setEditError("خطا در ارتباط با سرور.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleToggleHidden = async (item: HideResolvedGalleryItem) => {
+    try {
+      const res = await fetch("/api/hide/gallery", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, hidden: !item.hidden }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.items)) {
+        setItems(data.items);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteCustom = async (item: HideResolvedGalleryItem) => {
+    try {
+      const res = await fetch(`/api/hide/gallery?id=${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.items)) {
+        setItems(data.items);
+        if (editingItem?.id === item.id) setEditingItem(null);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const file = fileInputRef.current?.files?.[0];
+    if (!file) {
+      setUploadError("لطفاً یک فایل عکس انتخاب کنید.");
+      return;
+    }
+    setUploadSaving(true);
+    setUploadError(null);
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("titleFa", uploadTitleFa.trim());
+      fd.append("titleEn", uploadTitleEn.trim());
+      fd.append("tag", uploadTag.trim());
+      fd.append("category", uploadCategory);
+      fd.append("time", uploadTime);
+
+      const res = await fetch("/api/hide/gallery", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.items)) {
+        setItems(data.items);
+        setUploadTitleFa("");
+        setUploadTitleEn("");
+        setUploadTag("آپلود جدید");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        setUploadOpen(false);
+      } else {
+        setUploadError(data.error || "خطا در آپلود تصویر.");
+      }
+    } catch {
+      setUploadError("خطا در ارتباط با سرور.");
+    } finally {
+      setUploadSaving(false);
+    }
+  };
+
   return (
     <div
       dir="rtl"
@@ -155,7 +332,7 @@ export default function SolSantosHideGallery() {
                   گالری HD پروژه Sol Santos
                 </h1>
                 <span className="hidden rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-sans text-[10px] font-medium tracking-wider text-zinc-400 sm:inline-block">
-                  1600×900 • {HIDE_GALLERY_ITEMS.length} RENDERS
+                  1600×900 • {visiblePool.length} RENDERS
                 </span>
               </div>
               <p className="font-sans text-[11px] text-zinc-500" dir="ltr">
@@ -164,7 +341,7 @@ export default function SolSantosHideGallery() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Day / Night Filter Pill */}
             <div className="flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 text-xs">
               <button
@@ -204,14 +381,55 @@ export default function SolSantosHideGallery() {
               </button>
             </div>
 
-            <Link
-              href="/game-hub"
-              className="hidden items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-zinc-400 transition hover:border-white/20 hover:text-white md:inline-flex"
-              title="میز کار خصوصی Sol Santos"
+            {/* Editor & Owner: Add Image */}
+            {session.canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUploadError(null);
+                  setUploadOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>افزودن عکس</span>
+              </button>
+            )}
+
+            {/* Owner (Levi) ONLY: Manage Passcodes & Roles */}
+            {session.canManageAccess && (
+              <button
+                type="button"
+                onClick={() => setAccessModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E8C170] to-[#D4A449] px-3.5 py-2 text-xs font-bold text-[#090B10] shadow-md shadow-[#E8C170]/15 transition hover:brightness-110"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>مدیریت پسورد و نقش‌ها</span>
+              </button>
+            )}
+
+            {session.canManageAccess && (
+              <Link
+                href="/game-hub"
+                className="hidden items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-zinc-400 transition hover:border-white/20 hover:text-white xl:inline-flex"
+                title="میز کار خصوصی Sol Santos"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>میز کار</span>
+              </Link>
+            )}
+
+            {/* Logout button */}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              title="خروج از حساب"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-zinc-400 transition hover:border-rose-400/40 hover:text-rose-300"
             >
-              <Lock className="h-3.5 w-3.5" />
-              <span>میز کار</span>
-            </Link>
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
           </div>
         </div>
 
@@ -261,38 +479,128 @@ export default function SolSantosHideGallery() {
               })}
             </nav>
 
-            {/* Quick Search */}
-            <div className="relative w-full lg:w-64">
-              <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="جستجو (مثلاً پلیس، پیرمرد، ساحل...)"
-                className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03] py-2 pl-8 pr-9 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-[#E8C170]/45 focus:outline-none"
-              />
-              {query && (
+            {/* Search + Hidden Toggle */}
+            <div className="flex items-center gap-2">
+              {session.canEdit && hiddenCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="پاک کردن جستجو"
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                  onClick={() => setShowHidden((v) => !v)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs transition ${
+                    showHidden
+                      ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
+                      : "border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <EyeOff className="h-3.5 w-3.5" />
+                  <span>مخفی‌ها ({hiddenCount})</span>
                 </button>
               )}
+
+              <div className="relative w-full lg:w-64">
+                <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="جستجو (مثلاً پلیس، پیرمرد، ساحل...)"
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03] py-2 pl-8 pr-9 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-[#E8C170]/45 focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="پاک کردن جستجو"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+        {/* Role Welcome Banner (Exact Levi Viewer/Editor Notification!) */}
+        <div
+          className={`mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 sm:px-5 ${
+            session.role === "owner"
+              ? "border-[#E8C170]/35 bg-gradient-to-l from-[#E8C170]/[0.11] via-[#E8C170]/[0.05] to-transparent"
+              : session.role === "editor"
+              ? "border-emerald-400/35 bg-gradient-to-l from-emerald-500/[0.12] via-emerald-500/[0.04] to-transparent"
+              : "border-sky-400/35 bg-gradient-to-l from-sky-500/[0.12] via-sky-500/[0.04] to-transparent"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                session.role === "owner"
+                  ? "border-[#E8C170]/40 bg-[#E8C170]/15 text-[#E8C170]"
+                  : session.role === "editor"
+                  ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-sky-400/40 bg-sky-500/15 text-sky-300"
+              }`}
+            >
+              {session.role === "owner" ? (
+                <ShieldCheck className="h-5 w-5" />
+              ) : session.role === "editor" ? (
+                <Pencil className="h-5 w-5" />
+              ) : (
+                <Eye className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-white sm:text-base">
+                  {session.welcomeMessage}
+                </span>
+                {session.role !== "owner" && session.label && (
+                  <span className="rounded-lg border border-white/10 bg-black/30 px-2 py-0.5 text-[11px] text-zinc-300">
+                    {session.label}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {session.role === "owner"
+                  ? "می‌توانید برای هر شخص پسورد اختصاصی (ویور یا ادیتور) بسازید و با آدرس سایت برایش ارسال کنید."
+                  : session.role === "editor"
+                  ? "دسترسی ویرایش فعال است: می‌توانید عنوان و تگ عکس‌ها را ویرایش کنید، عکس جدید اضافه کنید یا نمایش عکس‌ها را مدیریت کنید."
+                  : "دسترسی مشاهده‌گر (Viewer) فعال است: می‌توانید تمام تصاویر HD را مرور، فیلتر، تمام‌صفحه و دانلود کنید."}
+              </p>
+            </div>
+          </div>
+
+          {session.canManageAccess ? (
+            <button
+              type="button"
+              onClick={() => setAccessModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8C170]/40 bg-[#E8C170]/15 px-3.5 py-2 text-xs font-bold text-[#F6DCA0] transition hover:bg-[#E8C170]/25"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>ساخت پسورد جدید</span>
+            </button>
+          ) : (
+            <span
+              className={`rounded-xl border px-3 py-1.5 font-sans text-xs font-semibold ${
+                session.role === "editor"
+                  ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-sky-400/30 bg-sky-500/10 text-sky-300"
+              }`}
+            >
+              {session.role === "editor" ? "ROLE: EDITOR" : "ROLE: VIEWER"}
+            </span>
+          )}
+        </div>
+
         {/* Category Subtitle Banner */}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.06] pb-4">
           <div>
             <h2 className="text-lg font-bold text-white sm:text-xl">
-              {activeCategoryMeta ? activeCategoryMeta.labelFa : "تمام رندرهای HD شهر Sol Santos"}
+              {activeCategoryMeta
+                ? activeCategoryMeta.labelFa
+                : "تمام رندرهای HD شهر Sol Santos"}
             </h2>
             <p className="mt-1 text-xs text-zinc-400 sm:text-sm">
               {activeCategoryMeta
@@ -302,7 +610,7 @@ export default function SolSantosHideGallery() {
           </div>
           <div className="flex items-center gap-2 font-sans text-xs text-zinc-400">
             <span className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-1">
-              {filteredItems.length} / {HIDE_GALLERY_ITEMS.length}
+              {filteredItems.length} / {visiblePool.length}
             </span>
           </div>
         </div>
@@ -322,7 +630,7 @@ export default function SolSantosHideGallery() {
               }}
               className="mt-4 rounded-xl border border-[#E8C170]/40 bg-[#E8C170]/15 px-4 py-2 text-xs font-medium text-[#F6DCA0] transition hover:bg-[#E8C170]/25"
             >
-              نمایش همه {HIDE_GALLERY_ITEMS.length} تصویر
+              نمایش همه {visiblePool.length} تصویر
             </button>
           </div>
         ) : (
@@ -332,7 +640,11 @@ export default function SolSantosHideGallery() {
               <figure
                 key={item.id}
                 onClick={() => setLightboxIndex(idx)}
-                className="group cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#0D111A] transition-all duration-300 hover:border-[#E8C170]/40 hover:shadow-[0_12px_40px_-14px_rgba(232,193,112,0.18)]"
+                className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-[#0D111A] transition-all duration-300 hover:border-[#E8C170]/40 hover:shadow-[0_12px_40px_-14px_rgba(232,193,112,0.18)] ${
+                  item.hidden
+                    ? "border-amber-500/35 opacity-60"
+                    : "border-white/[0.07]"
+                }`}
               >
                 <div className="relative aspect-video w-full overflow-hidden bg-[#05070B]">
                   <img
@@ -345,9 +657,16 @@ export default function SolSantosHideGallery() {
 
                   {/* Subtle top badges */}
                   <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
-                    <span className="rounded-lg border border-white/10 bg-black/65 px-2 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-md">
-                      {item.tag}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-lg border border-white/10 bg-black/65 px-2 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-md">
+                        {item.tag}
+                      </span>
+                      {item.hidden && (
+                        <span className="rounded-lg border border-amber-400/40 bg-amber-950/80 px-2 py-0.5 text-[10px] font-medium text-amber-200 backdrop-blur-md">
+                          مخفی
+                        </span>
+                      )}
+                    </div>
                     <span
                       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-medium backdrop-blur-md ${
                         item.time === "night"
@@ -376,6 +695,35 @@ export default function SolSantosHideGallery() {
                       <span>نمایش تمام‌صفحه</span>
                     </span>
                   </div>
+
+                  {/* Editor/Owner quick action buttons */}
+                  {session.canEdit && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditorForItem(item)}
+                        title="ویرایش عنوان و مشخصات"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-black/75 text-zinc-200 backdrop-blur-md transition hover:border-[#E8C170]/60 hover:text-[#F6DCA0]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleHidden(item)}
+                        title={item.hidden ? "نمایش مجدد برای ویورها" : "مخفی کردن از ویورها"}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-black/75 text-zinc-200 backdrop-blur-md transition hover:border-amber-400/60 hover:text-amber-300"
+                      >
+                        {item.hidden ? (
+                          <Eye className="h-3.5 w-3.5" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Short Bilingual Caption */}
@@ -399,10 +747,269 @@ export default function SolSantosHideGallery() {
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-6 text-xs text-zinc-500">
           <span>Sol Santos — بسته کامل رندرهای HD (1600×900 WebP Lossless)</span>
           <span className="font-sans" dir="ltr">
-            urclubstudio.com/hide • Private Showcase
+            urclubstudio.com/hide • Managed by Levi
           </span>
         </footer>
       </main>
+
+      {/* Owner Access Manager Modal */}
+      {session.canManageAccess && (
+        <HideAccessManagerModal
+          open={accessModalOpen}
+          onClose={() => setAccessModalOpen(false)}
+        />
+      )}
+
+      {/* Editor Modal: Edit Item */}
+      {session.canEdit && editingItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl border border-white/10 bg-[#0B0F18] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">ویرایش اطلاعات تصویر</h3>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">عنوان فارسی</label>
+                <input
+                  type="text"
+                  value={editTitleFa}
+                  onChange={(e) => setEditTitleFa(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3.5 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">عنوان انگلیسی</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editTitleEn}
+                  onChange={(e) => setEditTitleEn(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3.5 py-2.5 font-sans text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">دسته‌بندی</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value as HideGalleryCategory)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  >
+                    {HIDE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.labelFa}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">نور</label>
+                  <select
+                    value={editTime}
+                    onChange={(e) => setEditTime(e.target.value as HideTimeOfDay)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  >
+                    <option value="day">روز</option>
+                    <option value="night">شب</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">برچسب</label>
+                  <input
+                    type="text"
+                    value={editTag}
+                    onChange={(e) => setEditTag(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2">
+                {editingItem.isCustom ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteCustom(editingItem)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>حذف عکس</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E8C170] px-5 py-2.5 text-xs font-bold text-[#090B10] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {editSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  <span>ذخیره تغییرات</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Editor Modal: Upload New Image */}
+      {session.canEdit && uploadOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setUploadOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl border border-white/10 bg-[#0B0F18] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">افزودن تصویر جدید به گالری</h3>
+              <button
+                type="button"
+                onClick={() => setUploadOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {uploadError && (
+              <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {uploadError}
+              </div>
+            )}
+
+            <form onSubmit={handleUploadSubmit} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">
+                  فایل تصویر (PNG / JPG / WebP — حداکثر ۸ مگابایت)
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  required
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2 text-xs text-zinc-300 file:ml-3 file:rounded-lg file:border-0 file:bg-[#E8C170]/20 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#F6DCA0]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">عنوان فارسی</label>
+                <input
+                  type="text"
+                  value={uploadTitleFa}
+                  onChange={(e) => setUploadTitleFa(e.target.value)}
+                  placeholder="مثلاً: نمای جدید داون‌تاون..."
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3.5 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">عنوان انگلیسی</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={uploadTitleEn}
+                  onChange={(e) => setUploadTitleEn(e.target.value)}
+                  placeholder="e.g. New Downtown Vista"
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3.5 py-2.5 font-sans text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">دسته‌بندی</label>
+                  <select
+                    value={uploadCategory}
+                    onChange={(e) => setUploadCategory(e.target.value as HideGalleryCategory)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  >
+                    {HIDE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.labelFa}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">نور</label>
+                  <select
+                    value={uploadTime}
+                    onChange={(e) => setUploadTime(e.target.value as HideTimeOfDay)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  >
+                    <option value="day">روز</option>
+                    <option value="night">شب</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">برچسب</label>
+                  <input
+                    type="text"
+                    value={uploadTag}
+                    onChange={(e) => setUploadTag(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2.5 text-xs text-white focus:border-[#E8C170]/50 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={uploadSaving}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-3 text-xs font-bold text-[#06120B] transition hover:bg-emerald-300 disabled:opacity-50"
+              >
+                {uploadSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>در حال آپلود...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4" />
+                    <span>آپلود و انتشار در گالری</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Full-Screen Cinema Lightbox */}
       {activeItem && lightboxIndex !== null && (
@@ -416,7 +1023,8 @@ export default function SolSantosHideGallery() {
           }}
           onTouchEnd={(e) => {
             if (touchStartX.current === null) return;
-            const dx = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+            const dx =
+              (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
             touchStartX.current = null;
             if (Math.abs(dx) > 45) {
               if (dx > 0) goPrev();
@@ -459,6 +1067,20 @@ export default function SolSantosHideGallery() {
             </div>
 
             <div className="flex items-center gap-2">
+              {session.canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = activeItem;
+                    setLightboxIndex(null);
+                    openEditorForItem(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8C170]/35 bg-[#E8C170]/15 px-3 py-2 text-xs font-medium text-[#F6DCA0] transition hover:bg-[#E8C170]/25"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">ویرایش</span>
+                </button>
+              )}
               <a
                 href={activeItem.src}
                 download
