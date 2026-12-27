@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-
-export const dynamic = "force-dynamic";
+import SolSantosHideGallery from "@/components/hide/SolSantosHideGallery";
 
 export const metadata: Metadata = {
-  title: "Private Workspace",
+  title: "Sol Santos — HD Visual Showcase",
+  description: "Private HD Day & Night Visual Gallery for Sol Santos",
   robots: {
     index: false,
     follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
   },
 };
 
-export default function HideRedirectPage() {
-  redirect("/game-hub");
+export default function HideGalleryPage() {
+  return <SolSantosHideGallery />;
 }
